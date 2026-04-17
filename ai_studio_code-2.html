@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ScrollTrace | Reclaim the Matrix</title>
+    
+    <!-- Dependencies -->
+    <link rel="stylesheet" href="https://rsms.me/inter/inter.css">
+    <script src="https://unpkg.com/lenis@1.1.13/dist/lenis.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/ScrollTrigger.min.js"></script>
+
+    <style>
+        :root {
+            --bg: #000;
+            --white: #fff;
+            --drift: #FF3B30; /* Drifting Red */
+            --focus: #007AFF;  /* Recovery Blue */
+            --border: rgba(255, 255, 255, 0.1);
+            --glass: rgba(5, 5, 5, 0.85);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; -webkit-font-smoothing: antialiased; }
+        
+        body { 
+            font-family: 'Inter', sans-serif; 
+            background: var(--bg); 
+            color: var(--white); 
+            overflow: hidden; 
+            cursor: none; 
+        }
+
+        /* --- Film Grain Overlay --- */
+        .grain { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: url('https://grainy-gradients.vercel.app/noise.svg'); opacity: 0.15; pointer-events: none; z-index: 9999; }
+        #cursor { position: fixed; width: 8px; height: 8px; background: #fff; border-radius: 50%; pointer-events: none; z-index: 10000; mix-blend-mode: difference; }
+
+        /* --- THE TOTAL TOPOLOGY GRID (The Background) --- */
+        .grid-container {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100vh;
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(30px, 1fr));
+            gap: 4px; padding: 10px; z-index: -1;
+            opacity: 0.4;
+        }
+        .sq {
+            aspect-ratio: 1/1; background: rgba(255,255,255,0.03);
+            border-radius: 2px; transition: background 0.8s cubic-bezier(0.16, 1, 0.3, 1), transform 0.5s;
+        }
+        .sq.drift { background: var(--drift); box-shadow: 0 0 10px rgba(255, 59, 48, 0.2); }
+        .sq.focus { background: var(--focus); box-shadow: 0 0 15px rgba(0, 122, 255, 0.3); }
+
+        /* --- FIXED HUD OVERLAYS --- */
+        nav, .hud-bottom {
+            position: fixed; width: 100%; padding: 30px 6%;
+            display: flex; justify-content: space-between; align-items: center;
+            z-index: 1000; background: var(--glass); backdrop-filter: blur(40px);
+        }
+        nav { top: 0; border-bottom: 0.5px solid var(--border); }
+        .hud-bottom { bottom: 0; border-top: 0.5px solid var(--border); font-size: 0.65rem; font-weight: 800; letter-spacing: 2px; color: #444; }
+
+        .logo { font-weight: 900; font-size: 1.1rem; letter-spacing: -2.5px; }
+
+        /* --- CONTENT LAYER --- */
+        #scroller { position: relative; width: 100%; }
+        section { min-height: 100vh; padding: 120px 10%; display: flex; flex-direction: column; justify-content: center; position: relative; }
+
+        /* Typography */
+        h1 { font-size: clamp(3.5rem, 12vw, 10rem); font-weight: 900; line-height: 0.8; letter-spacing: -0.06em; margin-bottom: 40px; }
+        .reveal-box { display: block; overflow: hidden; }
+        .char { display: inline-block; transform: translateY(110%); }
+        .lead { font-size: 1.5rem; font-weight: 300; max-width: 550px; color: #777; line-height: 1.4; margin-bottom: 50px; }
+
+        /* BENTO CARDS (Floating on Grid) */
+        .dashboard {
+            display: grid; grid-template-columns: repeat(12, 1fr);
+            gap: 24px; width: 100%; margin-top: 5vh;
+        }
+        .tile {
+            background: var(--glass); border: 1px solid var(--border);
+            border-radius: 40px; padding: 45px; backdrop-filter: blur(40px);
+            display: flex; flex-direction: column; justify-content: space-between;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+        }
+        .tile-hero { grid-column: span 8; }
+        .tile-stat { grid-column: span 4; }
+        
+        .t-label { color: var(--drift); font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: 3px; margin-bottom: 25px; display: block; }
+        .t-val { font-size: 4.5rem; font-weight: 900; letter-spacing: -3px; }
+        .t-desc { font-size: 0.9rem; color: #555; margin-top: 15px; }
+
+        /* --- CONVERSION PILL --- */
+        .access-form {
+            display: flex; background: rgba(255,255,255,0.02); 
+            border: 1px solid var(--border); padding: 8px; 
+            border-radius: 100px; max-width: 480px; width: 100%;
+            backdrop-filter: blur(20px);
+        }
+        input { background: transparent; border: none; color: white; padding: 0 30px; flex: 1; outline: none; font-size: 0.95rem; }
+        .btn-mag { background: white; color: black; padding: 16px 45px; border-radius: 100px; font-weight: 900; font-size: 0.8rem; text-transform: uppercase; border: none; cursor: pointer; }
+
+        /* 3D Stage for illustrations */
+        .stage { position: fixed; top: 0; left: 0; width: 100%; height: 100vh; z-index: -1; perspective: 1500px; pointer-events: none; }
+        .art-asset { position: absolute; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: translateZ(-600px) scale(1.6); filter: brightness(0.2); transition: opacity 1.5s ease; }
+        .art-asset.active { opacity: 0.2; }
+
+    </style>
+</head>
+<body>
+
+    <div class="grain"></div>
+    <div id="cursor"></div>
+
+    <nav>
+        <div class="logo">SCROLLTRACE</div>
+        <div style="font-size: 0.65rem; letter-spacing: 2px; color: #444; font-weight: 800; text-align: right;">
+            SYSTEM_ANALYSIS: ONGOING<br>
+            RECOVERY_INDEX: <span id="recovery-hud" style="color: var(--focus);">40%</span>
+        </div>
+    </nav>
+
+    <div class="hud-bottom">
+        <div>CORE ANALYTICS / ALPHA v1.0.4</div>
+        <div>AVAILABLE FOR ANDROID DEVELOPER BETA</div>
+    </div>
+
+    <!-- THE LIVE TOPOLOGY BACKGROUND -->
+    <div class="grid-container" id="main-grid">
+        <!-- JS generates squares -->
+    </div>
+
+    <!-- 3D STAGE FOR ARTWORK -->
+    <div class="stage">
+        <img id="art-1" class="art-asset active" src="YOUR_RED_ART_URL" alt="Doomscroll">
+        <img id="art-2" class="art-asset" src="YOUR_HAMSTER_ART_URL" alt="The Loop">
+    </div>
+
+    <div id="scroller">
+        
+        <!-- SECTION 1: THE TRUTH -->
+        <section id="hero">
+            <h1 class="reveal">Measure <br><span style="color: var(--drift);">The Drift.</span></h1>
+            <p class="lead">Most people think they scroll for minutes. ScrollTrace shows you the truth. Identify the leak in your dopamine baseline and reclaim your hours.</p>
+            
+            <form class="access-form" action="YOUR_FORMSPREE_URL" method="POST">
+                <input type="email" name="email" placeholder="Request Executive Access" required>
+                <button type="submit" class="btn-mag">Join Waitlist</button>
+            </form>
+        </section>
+
+        <!-- SECTION 2: BENTO COMMAND CENTER -->
+        <section id="metrics">
+            <h2 style="font-size: 3rem; font-weight: 300; margin-bottom: 50px; opacity: 0.8;">One lens for your digital footprint.</h2>
+            
+            <div class="dashboard">
+                <div class="tile tile-hero">
+                    <span class="t-label">Vertical Depth Tracking</span>
+                    <div class="t-val">29.4m</div>
+                    <p class="t-desc">We track every Reel and Short. Unlike generic apps, we measure the physical distance of your cognitive drift.</p>
+                </div>
+
+                <div class="tile tile-stat">
+                    <span class="t-label">Drift Cost</span>
+                    <div class="t-val" style="color: #666;">2.0h</div>
+                    <p class="t-desc">Lost time quantified as opportunity cost.</p>
+                </div>
+
+                <div class="tile tile-stat">
+                    <span class="t-label">Weekly Detox</span>
+                    <div class="t-val" style="font-size: 3rem;">Active</div>
+                    <p class="t-desc">Built-in challenges to break your scroll triggers.</p>
+                </div>
+
+                <div class="tile tile-hero">
+                    <span class="t-label">Brainrot Index</span>
+                    <div class="t-val" id="index-val" style="color: var(--drift);">8.4</div>
+                    <p class="t-desc">Dopamine recovery metric based on high-frequency patterns. Privacy-first, device-only processing.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- SECTION 3: DEVELOPER ALPHA -->
+        <section id="beta" style="text-align: right; align-items: flex-end;">
+            <span class="t-label" style="color: var(--focus);">Android Core Engine Beta</span>
+            <h1 class="reveal">Optimize <br>The System.</h1>
+            <p class="lead" style="margin-left: auto;">Get early access to our Accessibility-based tracking engine. We are looking for early adopters to help us shape the future of focus.</p>
+            
+            <form class="access-form" style="margin-left: auto; border-color: rgba(0, 122, 255, 0.3);" action="YOUR_FORMSPREE_URL" method="POST">
+                <input type="hidden" name="type" value="Android Beta Applicant">
+                <input type="email" name="email" placeholder="Google Play Developer Email" required>
+                <button type="submit" class="btn-mag" style="background: var(--focus); color: #fff;">Join Developer Beta</button>
+            </form>
+        </section>
+
+        <!-- FOOTER -->
+        <section style="min-height: 40vh; align-items: center; opacity: 0.1;">
+            <div class="logo" style="font-size: 4.5rem;">sc.tr</div>
+        </section>
+
+    </div>
+
+    <script>
+        // 1. Grid Engine (Neural Topology)
+        const grid = document.getElementById('main-grid');
+        const squares = [];
+        const numSquares = 600; // Estimated for full screen coverage
+
+        for(let i=0; i < numSquares; i++) {
+            const sq = document.createElement('div');
+            sq.classList.add('sq');
+            if(Math.random() > 0.85) sq.classList.add('drift');
+            grid.appendChild(sq);
+            squares.push(sq);
+        }
+
+        // 2. Lenis Smooth Scroll
+        const lenis = new Lenis({ lerp: 0.06 });
+        function raf(time) { lenis.raf(time); requestAnimationFrame(raf); }
+        requestAnimationFrame(raf);
+
+        // 3. Magnetic Interaction & Custom Cursor
+        const cursor = document.getElementById('cursor');
+        document.addEventListener('mousemove', (e) => {
+            gsap.to(cursor, { x: e.clientX, y: e.clientY, duration: 0.3, ease: "power2.out" });
+        });
+
+        document.querySelectorAll('.btn-mag').forEach(btn => {
+            btn.addEventListener('mousemove', (e) => {
+                const r = btn.getBoundingClientRect();
+                const x = e.clientX - r.left - r.width / 2;
+                const y = e.clientY - r.top - r.height / 2;
+                gsap.to(btn, { x: x * 0.4, y: y * 0.4, duration: 0.4 });
+                cursor.style.transform = 'scale(8)';
+            });
+            btn.addEventListener('mouseleave', () => {
+                gsap.to(btn, { x: 0, y: 0, duration: 0.4 });
+                cursor.style.transform = 'scale(1)';
+            });
+        });
+
+        // 4. THE NEURAL PURGE (Total Background Animation)
+        gsap.registerPlugin(ScrollTrigger);
+
+        ScrollTrigger.create({
+            trigger: "body",
+            start: "top top",
+            end: "bottom bottom",
+            scrub: true,
+            onUpdate: (self) => {
+                const p = self.progress;
+                
+                // HUD Data
+                document.getElementById('recovery-hud').innerText = Math.floor(40 + (p * 54)) + "%";
+                document.getElementById('index-val').innerText = (8.4 - (p * 6)).toFixed(1);
+
+                // Grid Color Transformation
+                squares.forEach((sq, i) => {
+                    const threshold = (i / squares.length);
+                    // Squares slightly "stagger" based on their position
+                    if (p > threshold) {
+                        sq.classList.remove('drift');
+                        sq.classList.add('focus');
+                    } else {
+                        // Subtle "breathing" of red squares before the focus wave hits
+                        if(!sq.classList.contains('focus') && Math.random() > 0.995) {
+                            sq.classList.toggle('drift');
+                        }
+                    }
+                });
+            }
+        });
+
+        // 5. 3D Parallax Art Depth
+        gsap.to(".art-asset", {
+            z: 250, scale: 1,
+            scrollTrigger: { trigger: "#scroller", start: "top top", end: "bottom bottom", scrub: 1.5 }
+        });
+
+        // Background Image Crossfade
+        ScrollTrigger.create({
+            trigger: "#metrics",
+            start: "top center",
+            onEnter: () => {
+                document.getElementById('art-1').classList.remove('active');
+                document.getElementById('art-2').classList.add('active');
+            },
+            onLeaveBack: () => {
+                document.getElementById('art-1').classList.add('active');
+                document.getElementById('art-2').classList.remove('active');
+            }
+        });
+
+        // Split-Text Reveal
+        document.querySelectorAll('.reveal').forEach(el => {
+            const text = el.innerText;
+            el.innerHTML = text.split('').map(c => `<span class="reveal-box"><span class="char">${c === ' ' ? '&nbsp;' : c}</span></span>`).join('');
+            
+            gsap.to(el.querySelectorAll('.char'), {
+                y: 0, duration: 1.5, stagger: 0.015, ease: "expo.out",
+                scrollTrigger: { trigger: el, start: "top 90%" }
+            });
+        });
+
+    </script>
+</body>
+</html>
